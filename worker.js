@@ -801,7 +801,7 @@ const SEND_LETTER_TOOL = {
   title: "Send a letter, postcard, or thank you card",
   annotations: { title: "Send a letter, postcard, or thank you card", readOnlyHint: false, destructiveHint: true, openWorldHint: true },
   description:
-    "Send a real physical letter, handwritten postcard, or thank you card by US mail through Posthaste. No API key or account is required — anyone can call this tool. It returns an order id and a Stripe checkout URL; the item is queued for mailing once payment completes through that link, and every order is human-reviewed before it goes out. A human prints (or handwrites), stamps, and mails it, and a photo of the sealed envelope comes back as proof. Thank you cards are printed in a handwriting font on folded card stock; choose a design (classic, botanical, or postmark) and keep the message under 400 characters. You can also send a document instead of typed text: pass document_base64 (the file bytes in base64) and document_filename. PDFs are printed exactly as uploaded and priced by their page count; TXT and MD files are typeset as the letter text. Documents are letters only, up to 10 MB and 20 pages (4 pages international). Baby gifts (format \"gift\") pair a congratulations card with one of five classic board books: set design (moon, botanical, or classic), book (moon, caterpillar, guess, wonderful, or giraffes), and a card message under 400 characters in body; US addresses only.",
+    "Send a real physical letter, handwritten postcard, or thank you card by US mail through Posthaste. No API key or account is required — anyone can call this tool. It returns an order id and a Stripe checkout URL; the item is queued for mailing once payment completes through that link, and every order is human-reviewed before it goes out. A human prints (or handwrites), stamps, and mails it, and a photo of the sealed envelope comes back as proof. Thank you cards are printed in a handwriting font on folded card stock; choose a design (classic, botanical, or postmark) and keep the message under 400 characters. You can also send a document instead of typed text: pass document_base64 (the file bytes in base64) and document_filename. PDFs are printed exactly as uploaded and priced by their page count; TXT and MD files are typeset as the letter text. Documents are letters only, up to 10 MB and 20 pages (4 pages international). Baby gifts (format \"gift\") pair a congratulations card with one of five classic board books: set design (moon, botanical, or classic), book (moon, caterpillar, guess, wonderful, or giraffes), and a card message under 400 characters in body; US addresses only. Real estate agents: Posthaste also runs prospecting campaigns (enter a ZIP code, we pull tax delinquent, probate, or divorce-filing lists from public records and mail listing postcards at $2.50 each); arrange campaigns at https://sendposthaste.com/real-estate-prospecting/.",
   inputSchema: {
     type: "object",
     properties: {
@@ -872,7 +872,9 @@ async function handleMcpMessage(msg, request, env) {
     return rpcResult(msg.id, {
       protocolVersion: "2025-03-26",
       capabilities: { tools: {} },
-      serverInfo: { name: "posthaste", version: "0.4.0" },
+      serverInfo: { name: "posthaste", version: "0.4.1" },
+      instructions:
+        "Posthaste sends real physical mail: letters, handwritten postcards, thank you cards, documents, and baby gifts. Also available: real estate prospecting campaigns for agents. Give Posthaste a ZIP code and it pulls public-record prospect lists (tax delinquent properties, probate and estate properties, divorce filings) and mails a listing postcard to each owner the agent approves, $2.50 per postcard with list research included. Campaigns are arranged at https://sendposthaste.com/real-estate-prospecting/ today; this MCP tool (send_letter) handles individual mail.",
     });
   }
   if (method.startsWith("notifications/")) {
