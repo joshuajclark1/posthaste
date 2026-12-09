@@ -54,6 +54,7 @@ const PRICE = {
   international: 200,
   postcardBase: 1495,
   cardBase: 795,
+  giftHandling: 500,
 };
 
 const CHARS_PER_PAGE = 3000;
@@ -65,8 +66,16 @@ const MAX_DOCUMENT_BYTES = 10 * 1024 * 1024; // 10 MB uploaded-document cap
 const MAX_DOCUMENT_PAGES = 20; // domestic document letters (international stays at 4)
 const DOCUMENT_TTL_SECONDS = 90 * 24 * 60 * 60; // uploaded files are kept 90 days
 
-const FORMATS = ["letter", "postcard", "card"];
+const FORMATS = ["letter", "postcard", "card", "gift"];
 const CARD_DESIGNS = ["classic", "botanical", "postmark"];
+const GIFT_DESIGNS = ["moon", "botanical", "classic"];
+const GIFT_BOOKS = {
+  moon: { title: "Goodnight Moon", price: 899 },
+  caterpillar: { title: "The Very Hungry Caterpillar", price: 699 },
+  guess: { title: "Guess How Much I Love You", price: 799 },
+  wonderful: { title: "The Wonderful Things You Will Be", price: 1099 },
+  giraffes: { title: "Giraffes Can't Dance", price: 799 },
+};
 const STYLES = ["typed", "handwritten", "formal"];
 const SPEEDS = ["next_business_day", "same_day", "ships_in_5_7_business_days"];
 
@@ -181,6 +190,7 @@ export function validateOrder(input) {
     speed: str(input.speed) || "next_business_day",
     postcard_origin: str(input.postcard_origin),
     design: str(input.design),
+    book: str(input.book),
   };
 
   // Uploaded document (bytes are normalized by createOrder; a raw
@@ -258,12 +268,26 @@ export function validateOrder(input) {
     errors.push("Missing required field: body (letter text must not be empty) — or attach a document (PDF, TXT, or MD).");
 
   if (!FORMATS.includes(value.format)) {
-    errors.push(`Invalid format: "${value.format}". Must be "letter", "postcard", or "card".`);
+    errors.push(`Invalid format: "${value.format}". Must be "letter", "postcard", "card", or "gift".`);
   }
   if (value.format === "card") {
     if (!value.design) value.design = "classic";
     if (!CARD_DESIGNS.includes(value.design)) {
       errors.push(`Invalid design: "${value.design}". Must be one of: ${CARD_DESIGNS.join(", ")}.`);
+    }
+  }
+  if (value.format === "gift") {
+    if (!value.design) value.design = "moon";
+    if (!GIFT_DESIGNS.includes(value.design)) {
+      errors.push(`Invalid gift card design: "${value.design}". Must be one of: ${GIFT_DESIGNS.join(", ")}.`);
+    }
+    if (!value.book) {
+      errors.push(`Missing required field: book (the baby book to include). Must be one of: ${Object.keys(GIFT_BOOKS).join(", ")}.`);
+    } else if (!GIFT_BOOKS[value.book]) {
+      errors.push(`Invalid book: "${value.book}". Must be one of: ${Object.keys(GIFT_BOOKS).join(", ")}.`);
+    } else {
+      value.gift_book = value.book;
+      value.gift_book_title = GIFT_BOOKS[value.book].title;
     }
   }
   if (value.format === "letter") {
@@ -293,6 +317,9 @@ export function validateOrder(input) {
       errors.push("International orders cannot have a US destination country.");
     }
   }
+  if (value.format === "gift" && international) {
+    errors.push("Baby gifts ship within the United States only.");
+  }
 
   if (value.body) {
     if (value.body.length > MAX_BODY_CHARS) {
@@ -308,6 +335,11 @@ export function validateOrder(input) {
     if (value.format === "card" && value.body.length > MAX_CARD_CHARS) {
       errors.push(
         `Card message is ${value.body.length} characters; the limit is ${MAX_CARD_CHARS} so it fits inside the card.`
+      );
+    }
+    if (value.format === "gift" && value.body.length > MAX_CARD_CHARS) {
+      errors.push(
+        `Gift card message is ${value.body.length} characters; the limit is ${MAX_CARD_CHARS} so it fits inside the card.`
       );
     }
   }
@@ -343,6 +375,8 @@ export function computePrice(value) {
     style: 0,
     speed: 0,
     international: 0,
+    book: 0,
+    handling: 0,
     currency: "usd",
     total_cents: 0,
   };
@@ -353,6 +387,10 @@ export function computePrice(value) {
   } else if (value.format === "card") {
     breakdown.base = PRICE.cardBase;
     if (value.international) breakdown.international = PRICE.international;
+  } else if (value.format === "gift") {
+    breakdown.base = PRICE.cardBase;
+    breakdown.book = GIFT_BOOKS[value.book] ? GIFT_BOOKS[value.book].price : 0;
+    breakdown.handling = PRICE.giftHandling;
   } else {
     breakdown.base = PRICE.letterBase;
     const pages = value.pages ?? pagesFor(value.body);
@@ -365,7 +403,13 @@ export function computePrice(value) {
   }
 
   breakdown.total_cents =
-    breakdown.base + breakdown.extra_pages + breakdown.style + breakdown.speed + breakdown.international;
+    breakdown.base +
+    breakdown.extra_pages +
+    breakdown.style +
+    breakdown.speed +
+    breakdown.international +
+    breakdown.book +
+    breakdown.handling;
   return breakdown;
 }
 
@@ -504,7 +548,9 @@ async function createStripeCheckout(env, order) {
       ? "Posthaste handwritten postcard"
       : order.format === "card"
         ? "Posthaste thank you card"
-        : "Posthaste letter";
+        : order.format === "gift"
+          ? "Posthaste baby gift (card + book)"
+          : "Posthaste letter";
   const params = new URLSearchParams();
   params.set("mode", "payment");
   params.set("allow_promotion_codes", "true");
@@ -621,6 +667,7 @@ export async function createOrder(env, rawInput, context = {}) {
       payment,
       checkout_url: checkoutUrl,
       ...(order.document ? { document: order.document, pages: order.pages } : {}),
+      ...(order.gift_book ? { book: order.gift_book, book_title: order.gift_book_title } : {}),
     },
   };
 }
@@ -655,6 +702,7 @@ export function orderNotification(order) {
   ];
   if (order.postcard_origin) lines.push(`Postcard origin: ${order.postcard_origin}`);
   if (order.design) lines.push(`Design: ${order.design}`);
+  if (order.gift_book_title) lines.push(`Book: ${order.gift_book_title} (ship gift-style to the recipient)`);
   if (order.document)
     lines.push(
       `Document: ${order.document.filename} (${order.document.pages} pages, ${Math.max(1, Math.round((order.document.size_bytes || 0) / 1024))} KB) — download it from the queue to print.`
@@ -753,7 +801,7 @@ const SEND_LETTER_TOOL = {
   title: "Send a letter, postcard, or thank you card",
   annotations: { title: "Send a letter, postcard, or thank you card", readOnlyHint: false, destructiveHint: true, openWorldHint: true },
   description:
-    "Send a real physical letter, handwritten postcard, or thank you card by US mail through Posthaste. No API key or account is required — anyone can call this tool. It returns an order id and a Stripe checkout URL; the item is queued for mailing once payment completes through that link, and every order is human-reviewed before it goes out. A human prints (or handwrites), stamps, and mails it, and a photo of the sealed envelope comes back as proof. Thank you cards are printed in a handwriting font on folded card stock; choose a design (classic, botanical, or postmark) and keep the message under 400 characters. You can also send a document instead of typed text: pass document_base64 (the file bytes in base64) and document_filename. PDFs are printed exactly as uploaded and priced by their page count; TXT and MD files are typeset as the letter text. Documents are letters only, up to 10 MB and 20 pages (4 pages international).",
+    "Send a real physical letter, handwritten postcard, or thank you card by US mail through Posthaste. No API key or account is required — anyone can call this tool. It returns an order id and a Stripe checkout URL; the item is queued for mailing once payment completes through that link, and every order is human-reviewed before it goes out. A human prints (or handwrites), stamps, and mails it, and a photo of the sealed envelope comes back as proof. Thank you cards are printed in a handwriting font on folded card stock; choose a design (classic, botanical, or postmark) and keep the message under 400 characters. You can also send a document instead of typed text: pass document_base64 (the file bytes in base64) and document_filename. PDFs are printed exactly as uploaded and priced by their page count; TXT and MD files are typeset as the letter text. Documents are letters only, up to 10 MB and 20 pages (4 pages international). Baby gifts (format \"gift\") pair a congratulations card with one of five classic board books: set design (moon, botanical, or classic), book (moon, caterpillar, guess, wonderful, or giraffes), and a card message under 400 characters in body; US addresses only.",
   inputSchema: {
     type: "object",
     properties: {
@@ -776,12 +824,17 @@ const SEND_LETTER_TOOL = {
         type: "string",
         description: "The document's file name, e.g. \"contract.pdf\" or \"letter.md\". Sent with document_base64.",
       },
-      format: { type: "string", enum: FORMATS, default: "letter", description: "letter, postcard, or card (a thank you card)." },
+      format: { type: "string", enum: FORMATS, default: "letter", description: "letter, postcard, card (a thank you card), or gift (a baby gift: congratulations card plus a board book)." },
       design: {
         type: "string",
-        enum: CARD_DESIGNS,
+        enum: [...CARD_DESIGNS, "moon"],
         default: "classic",
-        description: 'Cards only: the card design — "classic", "botanical", or "postmark".',
+        description: 'Card design. Cards: "classic", "botanical", or "postmark". Baby gifts: "moon", "botanical", or "classic".',
+      },
+      book: {
+        type: "string",
+        enum: Object.keys(GIFT_BOOKS),
+        description: 'Baby gifts only: the board book to include — "moon" (Goodnight Moon), "caterpillar" (The Very Hungry Caterpillar), "guess" (Guess How Much I Love You), "wonderful" (The Wonderful Things You Will Be), or "giraffes" (Giraffes Can\'t Dance).',
       },
       to_country: {
         type: "string",
@@ -819,7 +872,7 @@ async function handleMcpMessage(msg, request, env) {
     return rpcResult(msg.id, {
       protocolVersion: "2025-03-26",
       capabilities: { tools: {} },
-      serverInfo: { name: "posthaste", version: "0.3.0" },
+      serverInfo: { name: "posthaste", version: "0.4.0" },
     });
   }
   if (method.startsWith("notifications/")) {
@@ -915,6 +968,7 @@ async function handleAdminPage(request, env) {
         <p><strong>To:</strong> ${escapeHtml(o.to_name)}<br>${escapeHtml(o.to_address).replaceAll("\n", "<br>")}<br><strong>Country:</strong> ${escapeHtml(o.to_country || "United States")}</p>
         ${o.postcard_origin ? `<p><strong>Postcard from:</strong> ${escapeHtml(o.postcard_origin)}</p>` : ""}
         ${o.design ? `<p><strong>Design:</strong> ${escapeHtml(o.design)}</p>` : ""}
+        ${o.gift_book_title ? `<p><strong>📚 Book:</strong> ${escapeHtml(o.gift_book_title)} — ship gift-style to the recipient</p>` : ""}
         ${o.document ? `<p><strong>📄 Document:</strong> ${escapeHtml(o.document.filename || "document")} · ${escapeHtml(String(o.document.pages || ""))} pages · ${Math.max(1, Math.round((o.document.size_bytes || 0) / 1024))} KB — <a href="/admin/orders/${encodeURIComponent(o.id)}/document?key=${encodeURIComponent(key)}">Download to print</a></p>` : ""}
         ${o.note ? `<p><strong>Sender note:</strong> ${escapeHtml(o.note)}</p>` : ""}
         <p><strong>From:</strong> ${escapeHtml(o.from_name)}, ${escapeHtml(o.from_address)}</p>
@@ -1026,7 +1080,7 @@ export default {
           }
           const input = {};
           for (const field of [
-            "to_name", "to_address", "from_name", "from_address", "body", "format", "design",
+            "to_name", "to_address", "from_name", "from_address", "body", "format", "design", "book",
             "to_country", "style", "speed", "postcard_origin", "document_filename",
           ]) {
             const v = form.get(field);

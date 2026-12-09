@@ -356,3 +356,55 @@ test("document order notification points at the file", () => {
   assert.ok(text.includes("Document: will.pdf (4 pages"), text);
   assert.ok(text.includes("no separate text"), text);
 });
+
+const baseGift = {
+  ...baseLetter,
+  format: "gift",
+  design: "moon",
+  book: "moon",
+  body: "Welcome to the world, little one!",
+};
+
+test("baby gift with Goodnight Moon is $21.94", () => {
+  const price = priceOf(baseGift);
+  assert.equal(price.base, 795);
+  assert.equal(price.book, 899);
+  assert.equal(price.handling, 500);
+  assert.equal(price.total_cents, 2194);
+});
+
+test("baby gift stores the book title", () => {
+  const { valid, value } = validateOrder({ ...baseGift, book: "wonderful" });
+  assert.equal(valid, true);
+  assert.equal(value.gift_book, "wonderful");
+  assert.equal(value.gift_book_title, "The Wonderful Things You Will Be");
+  assert.equal(computePrice(value).total_cents, 795 + 1099 + 500);
+});
+
+test("baby gift requires a known book", () => {
+  const noBook = validateOrder({ ...baseGift, book: "" });
+  assert.equal(noBook.valid, false);
+  assert.ok(noBook.errors.some((e) => e.includes("book")), noBook.errors.join(" | "));
+  const badBook = validateOrder({ ...baseGift, book: "cat-in-the-hat" });
+  assert.equal(badBook.valid, false);
+});
+
+test("baby gift rejects card-only designs and long messages", () => {
+  const badDesign = validateOrder({ ...baseGift, design: "postmark" });
+  assert.equal(badDesign.valid, false);
+  const longBody = validateOrder({ ...baseGift, body: "x".repeat(401) });
+  assert.equal(longBody.valid, false);
+});
+
+test("baby gift is US only", () => {
+  const { valid, errors } = validateOrder({ ...baseGift, to_country: "Canada", international: true });
+  assert.equal(valid, false);
+  assert.ok(errors.some((e) => e.includes("United States only")), errors.join(" | "));
+});
+
+test("baby gift notification names the book", () => {
+  const { value } = validateOrder(baseGift);
+  const order = { id: "ph_gift1", ...value, price: computePrice(value) };
+  const { text } = orderNotification(order);
+  assert.ok(text.includes("Book: Goodnight Moon"), text);
+});
