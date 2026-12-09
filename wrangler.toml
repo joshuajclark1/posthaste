@@ -1,0 +1,17 @@
+# Posthaste Worker — deploy config for GitHub Actions push-to-deploy.
+# The live Worker is "posthaste-api". Secrets (Stripe, Resend, admin key,
+# OpenAI challenge token) already live in the Cloudflare dashboard as Worker
+# secrets; `wrangler deploy` leaves existing secrets alone, so none are here.
+
+name = "posthaste-api"
+main = "worker.js"
+compatibility_date = "2026-12-08"
+
+[[kv_namespaces]]
+binding = "ORDERS"
+id = "4d64335790bd4bdbb30f0b26eb01537e"
+
+# Keep the api.sendposthaste.com custom domain attached on every deploy.
+routes = [
+  { pattern = "api.sendposthaste.com", custom_domain = true }
+]

@@ -2,8 +2,8 @@
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
   "name": "com.sendposthaste/posthaste",
   "title": "Posthaste",
-  "description": "Send letters, postcards, and thank-you cards by US mail. A human prints, stamps, and mails them.",
-  "version": "0.2.0",
+  "description": "Send letters, postcards, thank-you cards, and documents by US mail. A human prints, stamps, and mails them.",
+  "version": "0.3.0",
   "websiteUrl": "https://sendposthaste.com",
   "remotes": [
     {

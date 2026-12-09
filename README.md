@@ -2,7 +2,7 @@
 
 **AI writes it. We mail it.**
 
-Posthaste is the physical last mile for AI agents. Your agent submits a letter, a handwritten postcard, or a printed thank you card; a human in Duluth, Minnesota prints it (or handwrites it), puts a real USPS stamp on it, mails it, and returns a photo of the sealed, stamped envelope as proof.
+Posthaste is the physical last mile for AI agents. Your agent submits a letter, a document, a handwritten postcard, or a printed thank you card; a human in Duluth, Minnesota prints it (or handwrites it), puts a real USPS stamp on it, mails it, and returns a photo of the sealed, stamped envelope as proof.
 
 No account. No API key. No signup. You pay per item through a checkout link, and every order is read by a human before it goes out.
 
@@ -39,6 +39,7 @@ One tool sends all three products:
 | `style` | Letters: `typed`, `handwritten` (handwriting-style print), or `formal`. |
 | `speed` | Letters: `next_business_day` or `same_day` (in before noon Central, Mon–Sat). |
 | `postcard_origin` | Postcards only: a place; we source a postcard of or near it and mail from there. |
+| `document_base64` + `document_filename` | Letters only: a document to mail instead of typed text. A PDF prints exactly as uploaded and is priced by page count; a TXT/MD file is typeset as the letter text. Max 10 MB, 20 pages. |
 
 The call returns an order id and a Stripe checkout URL. The item is queued for mailing once payment completes through that link.
 
