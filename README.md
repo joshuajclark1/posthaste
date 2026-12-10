@@ -1,4 +1,5 @@
 # Posthaste
+[![Posthaste MCP connector](https://glama.ai/mcp/connectors/com.sendposthaste/posthaste/badges/score.svg)](https://glama.ai/mcp/connectors/com.sendposthaste/posthaste)
 
 **AI writes it. We mail it.**
 
