@@ -88,7 +88,9 @@ export function pagesFor(text) {
 /*                                                                     */
 /*   A letter can carry a document instead of typed text. PDFs are     */
 /*   printed exactly as uploaded and priced by their real page count;  */
-/*   TXT / MD files are decoded and typeset as the letter text.        */
+/*   TXT / MD files are decoded and typeset as the letter text; an     */
+/*   image (JPG or PNG) prints as one full page and counts as one      */
+/*   page.                                                             */
 /*   Documents arrive as multipart file uploads on /v1/letters or as   */
 /*   base64 (document_base64) on the JSON API and the MCP tool. The    */
 /*   bytes live in KV under doc:<order id>; the order record keeps     */
@@ -124,6 +126,30 @@ export function isPdfBytes(bytes) {
     bytes[2] === 0x44 && // D
     bytes[3] === 0x46 // F
   );
+}
+
+/**
+ * Sniff an uploaded image by its magic bytes. Returns the real
+ * content type ("image/jpeg" or "image/png"), or null when the
+ * bytes are neither. Detection is by content, never by file name,
+ * so a renamed file cannot slip a different format past validation.
+ */
+export function imageContentType(bytes) {
+  if (!bytes || bytes.length < 3) return null;
+  if (bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return "image/jpeg";
+  if (
+    bytes.length >= 8 &&
+    bytes[0] === 0x89 && // \x89
+    bytes[1] === 0x50 && // P
+    bytes[2] === 0x4e && // N
+    bytes[3] === 0x47 && // G
+    bytes[4] === 0x0d &&
+    bytes[5] === 0x0a &&
+    bytes[6] === 0x1a &&
+    bytes[7] === 0x0a
+  )
+    return "image/png";
+  return null;
 }
 
 /**
@@ -195,7 +221,8 @@ export function validateOrder(input) {
 
   // Uploaded document (bytes are normalized by createOrder; a raw
   // document_base64 never reaches this function). A PDF is printed
-  // exactly as uploaded; a text file becomes the letter body.
+  // exactly as uploaded; an image prints as one full page; a text
+  // file becomes the letter body.
   const docBytes = input.document_bytes instanceof Uint8Array ? input.document_bytes : null;
   let document = null;
   if (docBytes) {
@@ -234,6 +261,24 @@ export function validateOrder(input) {
         }
         value.body = "";
       }
+    } else if (imageContentType(docBytes)) {
+      const contentType = imageContentType(docBytes);
+      document = {
+        filename: sanitizeFilename(input.document_filename, contentType === "image/png" ? "document.png" : "document.jpg"),
+        kind: "image",
+        content_type: contentType,
+        size_bytes: docBytes.length,
+        pages: 1,
+      };
+      if (value.style === "handwritten") {
+        errors.push(
+          "Handwritten style is not available for image documents — they are printed exactly as uploaded. Use the typed style."
+        );
+      }
+      if (value.body && value.body.trim()) {
+        value.note = value.body.trim().slice(0, 2000); // kept as a note to the mailer, not printed
+      }
+      value.body = "";
     } else {
       let text = null;
       try {
@@ -243,7 +288,7 @@ export function validateOrder(input) {
       }
       if (text === null) {
         errors.push(
-          "That file type is not supported. Please upload a PDF, TXT, or MD file (from Word or Google Docs: File, Download, PDF)."
+          "That file type is not supported. Please upload a PDF, TXT, or MD file, or an image (JPG or PNG). From Word or Google Docs: File, Download, PDF."
         );
       } else if (!text.trim()) {
         errors.push("The uploaded document has no text in it.");
@@ -265,7 +310,7 @@ export function validateOrder(input) {
   if (!value.from_name) errors.push("Missing required field: from_name (sender name).");
   if (!value.from_address) errors.push("Missing required field: from_address (return address).");
   if ((!value.body || !value.body.trim()) && !document)
-    errors.push("Missing required field: body (letter text must not be empty) — or attach a document (PDF, TXT, or MD).");
+    errors.push("Missing required field: body (letter text must not be empty) — or attach a document (PDF, TXT, MD, or an image).");
 
   if (!FORMATS.includes(value.format)) {
     errors.push(`Invalid format: "${value.format}". Must be "letter", "postcard", "card", or "gift".`);
@@ -344,10 +389,14 @@ export function validateOrder(input) {
     }
   }
 
-  // Page count: an uploaded PDF carries its own count; everything
-  // else is estimated from the text length.
+  // Page count: an uploaded PDF or image carries its own count;
+  // everything else is estimated from the text length.
   value.pages =
-    value.format === "letter" ? (document && document.kind === "pdf" ? document.pages : pagesFor(value.body)) : 1;
+    value.format === "letter"
+      ? document && (document.kind === "pdf" || document.kind === "image")
+        ? document.pages
+        : pagesFor(value.body)
+      : 1;
   if (document) value.document = document;
 
   if (value.format === "letter" && international && value.pages > MAX_INTERNATIONAL_PAGES) {
@@ -709,7 +758,7 @@ export function orderNotification(order) {
     );
   if (order.note) lines.push(`Sender note: ${order.note}`);
   const letterText =
-    order.document && order.document.kind === "pdf"
+    order.document && (order.document.kind === "pdf" || order.document.kind === "image")
       ? "(The letter is the uploaded document — no separate text.)"
       : order.body || "";
   lines.push(``, `--- Letter text ---`, letterText, ``, `Queue: https://api.sendposthaste.com/admin`);
@@ -801,7 +850,7 @@ const SEND_LETTER_TOOL = {
   title: "Send a letter, postcard, or thank you card",
   annotations: { title: "Send a letter, postcard, or thank you card", readOnlyHint: false, destructiveHint: true, openWorldHint: true },
   description:
-    "Send a real physical letter, handwritten postcard, or thank you card by US mail through Posthaste. No API key or account is required — anyone can call this tool. It returns an order id and a Stripe checkout URL; the item is queued for mailing once payment completes through that link, and every order is human-reviewed before it goes out. A human prints (or handwrites), stamps, and mails it, and a photo of the sealed envelope comes back as proof. Thank you cards are printed in a handwriting font on folded card stock; choose a design (classic, botanical, or postmark) and keep the message under 400 characters. You can also send a document instead of typed text: pass document_base64 (the file bytes in base64) and document_filename. PDFs are printed exactly as uploaded and priced by their page count; TXT and MD files are typeset as the letter text. Documents are letters only, up to 10 MB and 20 pages (4 pages international). Baby gifts (format \"gift\") pair a congratulations card with one of five classic board books: set design (moon, botanical, or classic), book (moon, caterpillar, guess, wonderful, or giraffes), and a card message under 400 characters in body; US addresses only. Real estate agents: Posthaste also runs prospecting campaigns (enter a ZIP code, we pull tax delinquent, probate, or divorce-filing lists from public records and mail listing postcards at $2.50 each); arrange campaigns at https://sendposthaste.com/real-estate-prospecting/.",
+    "Send a real physical letter, handwritten postcard, or thank you card by US mail through Posthaste. No API key or account is required — anyone can call this tool. It returns an order id and a Stripe checkout URL; the item is queued for mailing once payment completes through that link, and every order is human-reviewed before it goes out. A human prints (or handwrites), stamps, and mails it, and a photo of the sealed envelope comes back as proof. Thank you cards are printed in a handwriting font on folded card stock; choose a design (classic, botanical, or postmark) and keep the message under 400 characters. You can also send a document instead of typed text: pass document_base64 (the file bytes in base64) and document_filename. PDFs are printed exactly as uploaded and priced by their page count; TXT and MD files are typeset as the letter text; an image (JPG or PNG) is printed as one full page and priced as a 1-page letter. Documents are letters only, up to 10 MB and 20 pages (4 pages international). Baby gifts (format \"gift\") pair a congratulations card with one of five classic board books: set design (moon, botanical, or classic), book (moon, caterpillar, guess, wonderful, or giraffes), and a card message under 400 characters in body; US addresses only. Real estate agents: Posthaste also runs prospecting campaigns (enter a ZIP code, we pull tax delinquent, probate, or divorce-filing lists from public records and mail listing postcards at $2.50 each); arrange campaigns at https://sendposthaste.com/real-estate-prospecting/.",
   inputSchema: {
     type: "object",
     properties: {
@@ -814,15 +863,15 @@ const SEND_LETTER_TOOL = {
       from_address: { type: "string", description: "Return address." },
       body: {
         type: "string",
-        description: "Message text. Required unless document_base64 is provided; with a PDF document, any text here is kept as a private note to the mailer and is not printed. Letters: about 3,000 characters per printed page; international letters max 4 pages. Postcards: max 600 characters. Thank you cards: max 400 characters.",
+        description: "Message text. Required unless document_base64 is provided; with a PDF or image document, any text here is kept as a private note to the mailer and is not printed. Letters: about 3,000 characters per printed page; international letters max 4 pages. Postcards: max 600 characters. Thank you cards: max 400 characters.",
       },
       document_base64: {
         type: "string",
-        description: "A document to mail as the letter, base64-encoded: a PDF (printed exactly as uploaded, priced by page count) or a TXT/MD file (typeset as the letter text). Letters only, max 10 MB and 20 pages.",
+        description: "A document to mail as the letter, base64-encoded: a PDF (printed exactly as uploaded, priced by page count), a TXT/MD file (typeset as the letter text), or an image, JPG or PNG (printed as one full page, priced as a 1-page letter). Letters only, max 10 MB and 20 pages.",
       },
       document_filename: {
         type: "string",
-        description: "The document's file name, e.g. \"contract.pdf\" or \"letter.md\". Sent with document_base64.",
+        description: "The document's file name, e.g. \"contract.pdf\", \"letter.md\", or \"photo.jpg\". Sent with document_base64.",
       },
       format: { type: "string", enum: FORMATS, default: "letter", description: "letter, postcard, card (a thank you card), or gift (a baby gift: congratulations card plus a board book)." },
       design: {
@@ -872,7 +921,7 @@ async function handleMcpMessage(msg, request, env) {
     return rpcResult(msg.id, {
       protocolVersion: "2025-03-26",
       capabilities: { tools: {} },
-      serverInfo: { name: "posthaste", version: "0.4.1" },
+      serverInfo: { name: "posthaste", version: "0.5.0" },
       instructions:
         "Posthaste sends real physical mail: letters, handwritten postcards, thank you cards, documents, and baby gifts. Also available: real estate prospecting campaigns for agents. Give Posthaste a ZIP code and it pulls public-record prospect lists (tax delinquent properties, probate and estate properties, divorce filings) and mails a listing postcard to each owner the agent approves, $2.50 per postcard with list research included. Campaigns are arranged at https://sendposthaste.com/real-estate-prospecting/ today; this MCP tool (send_letter) handles individual mail.",
     });
@@ -976,7 +1025,7 @@ async function handleAdminPage(request, env) {
         <p><strong>From:</strong> ${escapeHtml(o.from_name)}, ${escapeHtml(o.from_address)}</p>
         <p><strong>Style:</strong> ${escapeHtml(o.style || "typed")} · <strong>Speed:</strong> ${escapeHtml(o.speed || "next_business_day")}</p>
         ${o.source ? `<p><strong>Source:</strong> ${escapeHtml(o.source)}${o.caller_ip ? ` · <strong>IP:</strong> ${escapeHtml(o.caller_ip)}` : ""}</p>` : ""}
-        ${o.document && o.document.kind === "pdf" ? `<p><em>The letter text is in the uploaded document above.</em></p>` : `<pre>${escapeHtml(o.body)}</pre>`}
+        ${o.document && (o.document.kind === "pdf" || o.document.kind === "image") ? `<p><em>The letter text is in the uploaded document above.</em></p>` : `<pre>${escapeHtml(o.body)}</pre>`}
         ${mailedForm}
       </article>`;
     })
