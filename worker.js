@@ -604,8 +604,8 @@ function unwrapPayload(body) {
 export const PARTNERS = {
   taxappealcheck: {
     product: "Property tax appeal letter (printed and mailed)",
-    success_url: "https://taxappealcheck.pages.dev/?mail=paid&order={ORDER_ID}",
-    cancel_url: "https://taxappealcheck.pages.dev/?mail=cancelled&order={ORDER_ID}",
+    success_url: "https://assessmentfighter.com/?mail=paid&order={ORDER_ID}",
+    cancel_url: "https://assessmentfighter.com/?mail=cancelled&order={ORDER_ID}",
   },
 };
 

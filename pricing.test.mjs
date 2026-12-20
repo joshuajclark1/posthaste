@@ -439,8 +439,8 @@ test("checkout: ordinary orders keep the Posthaste name and return to sendpostha
 test("checkout: a partner order shows the partner's product and returns to the partner", () => {
   const d = checkoutDetails({ id: "ph_9", format: "letter", partner: "taxappealcheck" });
   assert.equal(d.name, PARTNERS.taxappealcheck.product);
-  assert.equal(d.success_url, "https://taxappealcheck.pages.dev/?mail=paid&order=ph_9");
-  assert.equal(d.cancel_url, "https://taxappealcheck.pages.dev/?mail=cancelled&order=ph_9");
+  assert.equal(d.success_url, "https://assessmentfighter.com/?mail=paid&order=ph_9");
+  assert.equal(d.cancel_url, "https://assessmentfighter.com/?mail=cancelled&order=ph_9");
 });
 
 test("partner orders are priced like any letter ($4.95)", () => {
