@@ -591,7 +591,36 @@ function unwrapPayload(body) {
   return body;
 }
 
-async function createStripeCheckout(env, order) {
+/* ------------------------------------------------------------------ */
+/* Partner sites                                                       */
+/*                                                                     */
+/* A partner site sends orders from its own server, with an API key,   */
+/* and passes `partner: "<id>"`. Its customers see the partner's       */
+/* product name at checkout and return to the partner's site after     */
+/* paying. Without a valid key the partner field is ignored, so a      */
+/* public caller can't borrow a partner's name or return address.      */
+/* ------------------------------------------------------------------ */
+
+export const PARTNERS = {
+  taxappealcheck: {
+    product: "Property tax appeal letter (printed and mailed)",
+    success_url: "https://taxappealcheck.pages.dev/?mail=paid&order={ORDER_ID}",
+    cancel_url: "https://taxappealcheck.pages.dev/?mail=cancelled&order={ORDER_ID}",
+  },
+};
+
+export function partnerFor(input, keyed) {
+  if (keyed !== true) return null;
+  const id = typeof input?.partner === "string" ? input.partner.trim() : "";
+  return Object.prototype.hasOwnProperty.call(PARTNERS, id) ? id : null;
+}
+
+export function checkoutDetails(order) {
+  const partner = order.partner && PARTNERS[order.partner];
+  if (partner) {
+    const fill = (u) => u.replace("{ORDER_ID}", encodeURIComponent(order.id));
+    return { name: partner.product, success_url: fill(partner.success_url), cancel_url: fill(partner.cancel_url) };
+  }
   const name =
     order.format === "postcard"
       ? "Posthaste handwritten postcard"
@@ -600,12 +629,21 @@ async function createStripeCheckout(env, order) {
         : order.format === "gift"
           ? "Posthaste baby gift (card + book)"
           : "Posthaste letter";
+  return {
+    name,
+    success_url: `https://sendposthaste.com/?order_id=${order.id}&status=paid`,
+    cancel_url: `https://sendposthaste.com/?order_id=${order.id}&status=cancelled`,
+  };
+}
+
+async function createStripeCheckout(env, order) {
+  const { name, success_url, cancel_url } = checkoutDetails(order);
   const params = new URLSearchParams();
   params.set("mode", "payment");
   params.set("allow_promotion_codes", "true");
   params.set("client_reference_id", order.id);
-  params.set("success_url", `https://sendposthaste.com/?order_id=${order.id}&status=paid`);
-  params.set("cancel_url", `https://sendposthaste.com/?order_id=${order.id}&status=cancelled`);
+  params.set("success_url", success_url);
+  params.set("cancel_url", cancel_url);
   params.set("metadata[order_id]", order.id);
   params.set("line_items[0][quantity]", "1");
   params.set("line_items[0][price_data][currency]", "usd");
@@ -678,6 +716,7 @@ export async function createOrder(env, rawInput, context = {}) {
     created_at: new Date().toISOString(),
     source: keyed ? "keyed" : "public",
     api_key_used: keyed,
+    partner: partnerFor(input, keyed),
     caller_ip: ip,
     ...value,
     price,
@@ -749,6 +788,7 @@ export function orderNotification(order) {
     `From: ${order.from_name}, ${order.from_address}`,
     `Style: ${order.style || "typed"} · Speed: ${order.speed || "next_business_day"}`,
   ];
+  if (order.partner) lines.push(`Partner: ${order.partner}`);
   if (order.postcard_origin) lines.push(`Postcard origin: ${order.postcard_origin}`);
   if (order.design) lines.push(`Design: ${order.design}`);
   if (order.gift_book_title) lines.push(`Book: ${order.gift_book_title} (ship gift-style to the recipient)`);
