@@ -408,3 +408,41 @@ test("baby gift notification names the book", () => {
   const { text } = orderNotification(order);
   assert.ok(text.includes("Book: Goodnight Moon"), text);
 });
+
+/* ---------- partner sites ---------- */
+import { partnerFor, checkoutDetails, PARTNERS } from "./worker.js";
+
+test("partner: only a keyed caller can use a partner", () => {
+  assert.equal(partnerFor({ partner: "taxappealcheck" }, true), "taxappealcheck");
+  assert.equal(partnerFor({ partner: "taxappealcheck" }, false), null);
+  assert.equal(partnerFor({ partner: "taxappealcheck" }, undefined), null);
+});
+
+test("partner: unknown or missing partner ids are ignored", () => {
+  assert.equal(partnerFor({ partner: "someone-else" }, true), null);
+  assert.equal(partnerFor({ partner: "toString" }, true), null);
+  assert.equal(partnerFor({ partner: "__proto__" }, true), null);
+  assert.equal(partnerFor({}, true), null);
+  assert.equal(partnerFor(null, true), null);
+});
+
+test("checkout: ordinary orders keep the Posthaste name and return to sendposthaste.com", () => {
+  assert.deepEqual(checkoutDetails({ id: "ph_1", format: "letter" }), {
+    name: "Posthaste letter",
+    success_url: "https://sendposthaste.com/?order_id=ph_1&status=paid",
+    cancel_url: "https://sendposthaste.com/?order_id=ph_1&status=cancelled",
+  });
+  assert.equal(checkoutDetails({ id: "ph_2", format: "postcard" }).name, "Posthaste handwritten postcard");
+  assert.equal(checkoutDetails({ id: "ph_3", format: "card", partner: null }).name, "Posthaste thank you card");
+});
+
+test("checkout: a partner order shows the partner's product and returns to the partner", () => {
+  const d = checkoutDetails({ id: "ph_9", format: "letter", partner: "taxappealcheck" });
+  assert.equal(d.name, PARTNERS.taxappealcheck.product);
+  assert.equal(d.success_url, "https://taxappealcheck.pages.dev/?mail=paid&order=ph_9");
+  assert.equal(d.cancel_url, "https://taxappealcheck.pages.dev/?mail=cancelled&order=ph_9");
+});
+
+test("partner orders are priced like any letter ($4.95)", () => {
+  assert.equal(priceOf({ ...baseLetter, partner: "taxappealcheck" }).total_cents, 495);
+});
