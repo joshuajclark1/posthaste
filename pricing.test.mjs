@@ -26,10 +26,10 @@ function priceOf(input) {
   return computePrice(value);
 }
 
-test("plain domestic letter is $4.95", () => {
+test("plain domestic letter is $2.49", () => {
   const price = priceOf(baseLetter);
-  assert.equal(price.total_cents, 495);
-  assert.equal(price.base, 495);
+  assert.equal(price.total_cents, 249);
+  assert.equal(price.base, 249);
   assert.equal(price.extra_pages, 0);
 });
 
@@ -37,7 +37,7 @@ test("handwritten + same-day letter is $9.45", () => {
   const price = priceOf({ ...baseLetter, style: "handwritten", speed: "same_day" });
   assert.equal(price.style, 200);
   assert.equal(price.speed, 250);
-  assert.equal(price.total_cents, 945);
+  assert.equal(price.total_cents, 699);
 });
 
 test("7-page letter charges for 4 extra pages", () => {
@@ -45,20 +45,20 @@ test("7-page letter charges for 4 extra pages", () => {
   assert.equal(pagesFor(body), 7);
   const price = priceOf({ ...baseLetter, body });
   assert.equal(price.extra_pages, 4 * 40);
-  assert.equal(price.total_cents, 495 + 160);
+  assert.equal(price.total_cents, 249 + 160);
 });
 
 test("international letter adds $2.00", () => {
   const price = priceOf({ ...baseLetter, to_country: "Canada", international: true });
   assert.equal(price.international, 200);
-  assert.equal(price.total_cents, 695);
+  assert.equal(price.total_cents, 449);
 });
 
 test("international is inferred from a non-US country", () => {
   const { valid, value } = validateOrder({ ...baseLetter, to_country: "Germany", international: undefined });
   assert.equal(valid, true);
   assert.equal(value.international, true);
-  assert.equal(computePrice(value).total_cents, 695);
+  assert.equal(computePrice(value).total_cents, 449);
 });
 
 test("international 5-page letter is rejected", () => {
@@ -166,10 +166,10 @@ test("order notification email carries the order essentials", () => {
     from_name: "John Roe",
     from_address: "2 Oak Ave, Duluth, MN 55802",
     body: "Hello there.",
-    price: { total_cents: 495 },
+    price: { total_cents: 249 },
   });
   assert.match(n.subject, /ph_test123/);
-  assert.match(n.subject, /\$4\.95/);
+  assert.match(n.subject, /\$2\.49/);
   assert.match(n.text, /Jane Doe/);
   assert.match(n.text, /Hello there\./);
 });
@@ -271,13 +271,13 @@ test("a 5-page PDF letter is priced by its pages: $5.75", () => {
   assert.equal(valid, true, errors.join(" | "));
   assert.equal(value.document.kind, "pdf");
   assert.equal(value.pages, 5);
-  assert.equal(computePrice(value).total_cents, 575);
+  assert.equal(computePrice(value).total_cents, 329);
 });
 
-test("a 3-page PDF letter is the base $4.95, and a body becomes a private note", () => {
+test("a 3-page PDF letter is the base $2.49, and a body becomes a private note", () => {
   const { valid, value } = docOrder({ document_bytes: makePdf(3), document_filename: "a.pdf", body: "Please mail before Friday." });
   assert.equal(valid, true);
-  assert.equal(computePrice(value).total_cents, 495);
+  assert.equal(computePrice(value).total_cents, 249);
   assert.equal(value.note, "Please mail before Friday.");
   assert.equal(value.body, "");
 });
@@ -308,7 +308,7 @@ test("a TXT document becomes the letter body and is priced by length", () => {
   assert.equal(value.document.kind, "text");
   assert.equal(value.body, text);
   assert.equal(value.pages, 4);
-  assert.equal(computePrice(value).total_cents, 535);
+  assert.equal(computePrice(value).total_cents, 289);
 });
 
 test("an unsupported file type is rejected with export guidance", () => {
@@ -343,7 +343,7 @@ test("createOrder stores the document beside the order (MCP base64 path)", async
   }, { callerIp: "test" });
   assert.equal(result.status, 201, JSON.stringify(result.body));
   assert.equal(result.body.document.pages, 2);
-  assert.equal(result.body.total_cents, 495);
+  assert.equal(result.body.total_cents, 249);
   const docKey = `doc:${result.body.order_id}`;
   assert.ok(store.has(docKey), "document bytes stored in KV");
   assert.deepEqual(store.get(docKey), pdf);
@@ -443,6 +443,6 @@ test("checkout: a partner order shows the partner's product and returns to the p
   assert.equal(d.cancel_url, "https://assessmentfighter.com/?mail=cancelled&order=ph_9");
 });
 
-test("partner orders are priced like any letter ($4.95)", () => {
-  assert.equal(priceOf({ ...baseLetter, partner: "taxappealcheck" }).total_cents, 495);
+test("partner orders are priced like any letter ($2.49)", () => {
+  assert.equal(priceOf({ ...baseLetter, partner: "taxappealcheck" }).total_cents, 249);
 });
