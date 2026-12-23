@@ -31,7 +31,7 @@
 /* ------------------------------------------------------------------ */
 /* Pricing rules (all amounts in US cents)                             */
 /*                                                                     */
-/*   Letter:  base 495                                                 */
+/*   Letter:  base 249                                                 */
 /*            + 40 per page beyond the first 3 pages                   */
 /*            + 200 for handwritten style                              */
 /*            + 250 for same-day speed                                 */
@@ -46,7 +46,7 @@
 /* ------------------------------------------------------------------ */
 
 const PRICE = {
-  letterBase: 495,
+  letterBase: 249,
   extraPage: 40,
   includedPages: 3,
   handwritten: 200,
